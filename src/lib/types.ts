@@ -162,6 +162,8 @@ export interface HookStatus {
   claudeFound: boolean;
   port: number;
   mode: string;
+  /** True when every hook is the curl hook that stays silent while Holm is closed. */
+  quiet: boolean;
 }
 
 export interface MonitorInfo {

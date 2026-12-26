@@ -858,6 +858,7 @@ pub struct HookStatus {
     claude_found: bool,
     port: u16,
     mode: String,
+    quiet: bool,
 }
 
 #[tauri::command]
@@ -866,6 +867,7 @@ pub fn hooks_status(config: State<'_, Config>) -> HookStatus {
     let settings = read_claude_settings(&path).unwrap_or_else(|_| json!({}));
     let mut events = 0;
     let mut mode = String::new();
+    let mut quiet = true;
     if let Some(hooks) = settings.get("hooks").and_then(Value::as_object) {
         for event in EVENTS {
             let ours: Vec<&Value> = hooks
@@ -885,6 +887,13 @@ pub fn hooks_status(config: State<'_, Config>) -> HookStatus {
                     .unwrap_or("")
                     .to_string();
             }
+            for h in &ours {
+                quiet &= h.get("type").and_then(Value::as_str) == Some("command")
+                    && h
+                        .get("command")
+                        .and_then(Value::as_str)
+                        .is_some_and(|c| c.contains("exit 0"));
+            }
         }
     }
     HookStatus {
@@ -894,11 +903,14 @@ pub fn hooks_status(config: State<'_, Config>) -> HookStatus {
         claude_found: path.parent().is_some_and(|p| p.exists()),
         port: config.u64("hookPort", DEFAULT_PORT as u64) as u16,
         mode,
+        quiet: quiet && events > 0,
     }
 }
 
 /// Adds the island's hooks to Claude Code's user settings, keeping everything else as it was.
-/// `mode` is "http" (Claude Code's HTTP hooks) or "curl" (a command hook, for older versions).
+/// `mode` is "curl" (the default: a command hook that stays quiet while Holm is closed) or
+/// "http" (Claude Code's HTTP hooks, which report "hook failed" on every event while Holm
+/// isn't running).
 #[tauri::command]
 pub fn hooks_install(config: State<'_, Config>, mode: String) -> Result<HookStatus, String> {
     let path = claude_settings_path();
@@ -929,10 +941,15 @@ pub fn hooks_install(config: State<'_, Config>, mode: String) -> Result<HookStat
             5
         };
         let handler = if mode == "curl" {
+            // curl.exe, not curl: in Windows PowerShell 5.1, plain `curl` is an alias for
+            // Invoke-WebRequest. "@-" is quoted because a bare @ breaks the PowerShell parser.
+            // `; exit 0` makes a closed Holm a silent no-op instead of a "hook failed" line on
+            // every event. It works in both Git Bash and PowerShell, the two shells Claude Code
+            // uses on Windows.
             json!({
                 "type": "command",
                 "command": format!(
-                    "curl -s -m {timeout} -X POST -H \"Content-Type: application/json\" -H \"X-Island-Token: {secret}\" --data-binary @- \"{url}\""
+                    "curl.exe -s -m {timeout} -X POST -H \"Content-Type: application/json\" -H \"X-Island-Token: {secret}\" --data-binary \"@-\" \"{url}\"; exit 0"
                 ),
                 "timeout": timeout,
             })
