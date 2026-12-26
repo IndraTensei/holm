@@ -210,6 +210,13 @@ fn migrate_legacy_settings() {
 }
 
 pub fn run() {
+    // The uninstaller calls this so Claude Code stops sending events to a removed Holm.
+    if std::env::args().any(|a| a == "--remove-claude-hooks") {
+        if let Err(err) = agents::remove_hooks() {
+            eprintln!("{err}");
+        }
+        return;
+    }
     migrate_legacy_settings();
     shell::migrate_legacy_autostart();
     shell::repair_autostart();

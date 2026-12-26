@@ -957,11 +957,13 @@ pub fn hooks_install(config: State<'_, Config>, mode: String) -> Result<HookStat
     Ok(hooks_status(config))
 }
 
-#[tauri::command]
-pub fn hooks_uninstall(config: State<'_, Config>) -> Result<HookStatus, String> {
+/// Takes Holm's hooks out of Claude Code's settings, leaving everything else as it was.
+/// The uninstaller runs this (through `--remove-claude-hooks`) so Claude Code doesn't keep
+/// calling a Holm that is gone.
+pub fn remove_hooks() -> Result<(), String> {
     let path = claude_settings_path();
     if !path.exists() {
-        return Ok(hooks_status(config));
+        return Ok(());
     }
     let mut settings = read_claude_settings(&path)?;
     if let Some(root) = settings.as_object_mut() {
@@ -973,6 +975,12 @@ pub fn hooks_uninstall(config: State<'_, Config>) -> Result<HookStatus, String> 
         }
     }
     util::write_json(&path, &settings).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hooks_uninstall(config: State<'_, Config>) -> Result<HookStatus, String> {
+    remove_hooks()?;
     Ok(hooks_status(config))
 }
 
