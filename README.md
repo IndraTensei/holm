@@ -143,6 +143,11 @@ anywhere and run it.
 Open Settings → Agents → **Connect Claude Code**. Holm adds its hooks to `~/.claude/settings.json` (keeping a
 backup) so Claude Code can report to the island on `127.0.0.1:47821`. Restart any Claude Code sessions that were
 already running.
+
+The hooks stay quiet while Holm is closed. If you connected with HTTP hooks or with Holm 0.1.7 or earlier,
+Claude Code shows `hook failed … ECONNREFUSED 127.0.0.1:47821` after every event whenever Holm isn't running:
+choose **Switch** in Settings → Agents to fix it. Uninstalling Holm removes its hooks, and **Disconnect** removes
+them any time.
 </details>
 
 <details>

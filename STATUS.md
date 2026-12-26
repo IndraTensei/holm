@@ -2,7 +2,7 @@
 
 The app was called Tensei Island until session 6; it is now **Holm** (repo `IndraTensei/holm`).
 
-Last updated: 2026-11-09 (session 7: releases v0.1.0 to v0.1.2, installer options page, lighter compact lyrics, Make way, public repo).
+Last updated: 2026-12-26 (session 10: quiet Claude Code hooks and hook removal on uninstall, issue #48).
 Read this first, then CLAUDE.md, then docs/ARCHITECTURE.md.
 
 ## Where things stand
@@ -42,7 +42,7 @@ Legend: ✅ written and checked as far as possible here · 🧪 needs a first ru
 | Agents | Claude Code HTTP hook server, sessions, activity log, completion peek + chime | ✅ HTTP hooks accepted; session, live tool and log right; done peek 🧪 |
 | Agents | Allow / Deny permission requests from the island | ✅ 🧪 |
 | Agents | Answer Claude's multiple-choice questions (AskUserQuestion) and start plans from the island | ✅ (browser, unit tests) 🧪 live |
-| Agents | One-click hook install/uninstall in `~/.claude/settings.json` (backup kept) | ✅ install worked (12 events); uninstall 🧪 |
+| Agents | One-click hook install/uninstall in `~/.claude/settings.json` (backup kept); quiet curl hook by default; uninstaller removes the hooks | ✅ install worked (12 events); uninstall, quiet hook and uninstaller cleanup 🧪 |
 | Agents | Codex live activity | ⬜ (quota only; see next steps) |
 | Usage | Claude 5-hour / weekly ring, Codex windows | ✅ Claude ring shown; last good numbers kept on 429 and cached across restarts; Codex 🧪 |
 | System | CPU, memory, network, battery with sparklines; charging peek | ✅ 🧪 |
@@ -378,3 +378,14 @@ Legend: ✅ written and checked as far as possible here · 🧪 needs a first ru
 - 2026-11-18 (session 9): v0.1.7 released: answering Claude's questions on the island (options, several
   answers, your own answer, the terminal setting), starting plans, theme looks at no run-time cost, GPU load
   and memory on the System page, and the Agents page kept inside the island.
+- 2026-12-26 (session 10): issue #48, Claude Code printed `hook failed: connect ECONNREFUSED 127.0.0.1:47821`
+  after every event while Holm was closed, and uninstalling left the hooks behind. Claude Code reports every
+  failed HTTP hook (no setting silences it), but a command hook that exits 0 is a success. The curl hook is now
+  `curl.exe … --data-binary "@-" "<url>"; exit 0` (curl.exe because plain curl is Invoke-WebRequest in Windows
+  PowerShell; the line works in Git Bash and PowerShell, the shells Claude Code uses for hooks on Windows) and
+  is the default. `hooks_status` reports `quiet`, and Settings → Agents offers **Switch** to anyone on HTTP or
+  the old curl hook. The uninstaller (not on updates) runs `holm.exe --remove-claude-hooks`, which strips the
+  hooks with Disconnect's logic and exits before any window starts. Checked: `svelte-check` 0/0. Not checked
+  here (no Rust on this Linux box): clippy and tests, left to CI. 🧪 on Windows: the quiet hook in Git Bash and
+  in PowerShell (stdin reaching curl.exe, Allow/Deny still working), and the uninstaller removing the hooks.
+  Branch `fix/claude-hooks-48`.
