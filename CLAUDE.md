@@ -22,10 +22,14 @@ Browser preview scenes (mock data, `src/lib/mock.ts`): `?open=music|agents|home|
 `npm run dev` (`?film=1` lets it play events into the preview; it films 4K screenshots with the page at 1/8 speed, so the clips
 are 60 fps and the edit can zoom in sharply).
 
-Type-checking the Windows backend from Linux (no Windows std available as a download): put Rust's
-`library/` source for your rustc version at `$(rustc --print sysroot)/lib/rustlib/src/rust/library`
-(including the `backtrace` submodule), then
-`RUSTC_BOOTSTRAP=1 cargo check -Zbuild-std=std,panic_abort --target x86_64-pc-windows-msvc` in `src-tauri`.
+Type-checking the Windows backend from Linux: with rustup, `rustup target add x86_64-pc-windows-msvc` and
+`rustup component add clippy`, run `npm run build` once (Tauri needs `dist/`), then
+`cargo clippy --target x86_64-pc-windows-msvc --all-targets` in `src-tauri`. The build script needs `llvm-rc`
+(Fedora: `dnf install llvm`). For a check alone, a stand-in on PATH also works, since nothing is linked: a
+script named `llvm-rc` that prints `Resource Converter` for `/?` and otherwise creates the file after `/fo`.
+Tests still need Windows (CI). Without rustup: put Rust's `library/` source at
+`$(rustc --print sysroot)/lib/rustlib/src/rust/library` (with the `backtrace` submodule) and use
+`RUSTC_BOOTSTRAP=1 cargo check -Zbuild-std=std,panic_abort --target x86_64-pc-windows-msvc`.
 
 ## Layout
 

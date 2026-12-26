@@ -385,7 +385,12 @@ Legend: ✅ written and checked as far as possible here · 🧪 needs a first ru
   PowerShell; the line works in Git Bash and PowerShell, the shells Claude Code uses for hooks on Windows) and
   is the default. `hooks_status` reports `quiet`, and Settings → Agents offers **Switch** to anyone on HTTP or
   the old curl hook. The uninstaller (not on updates) runs `holm.exe --remove-claude-hooks`, which strips the
-  hooks with Disconnect's logic and exits before any window starts. Checked: `svelte-check` 0/0. Not checked
-  here (no Rust on this Linux box): clippy and tests, left to CI. 🧪 on Windows: the quiet hook in Git Bash and
-  in PowerShell (stdin reaching curl.exe, Allow/Deny still working), and the uninstaller removing the hooks.
-  Branch `fix/claude-hooks-48`.
+  hooks with Disconnect's logic and exits before any window starts. Pure parts moved to `hook_handler`,
+  `hook_summary` and `strip_from_settings`, with 5 unit tests. Preview scenes `?hooks=http|old|curl` with
+  `?section=agents#settings`. Checked on Linux: `svelte-check` 0/0; `cargo clippy --target x86_64-pc-windows-msvc
+  --all-targets` 0/0 (rustup, stand-in `llvm-rc`, see CLAUDE.md); the exact hook command in bash against a stand-in
+  server: Holm down, slow (`-m` timeout) or answering 401 all exit 0 with no output, and a body with quotes, `$`,
+  a backtick, emoji and CJK arrives byte for byte with the Allow reply on stdout (the old command exits 7);
+  Settings → Agents screenshots for all four states. Unit tests run in CI only. 🧪 on Windows: the quiet hook in
+  Git Bash and in PowerShell 5.1 (stdin reaching curl.exe, Allow/Deny still working), and the uninstaller
+  removing the hooks. Branch `fix/claude-hooks-48` on the `kaiyy06/holm` fork, PR #49.
