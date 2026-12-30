@@ -921,6 +921,14 @@ Section Uninstall
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
+  ; Holm: take Holm's hooks out of Claude Code's settings (~/.claude/settings.json) so Claude Code
+  ; doesn't report "hook failed" on every event once Holm is gone. Not on updates: the new
+  ; version keeps using them.
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --remove-claude-hooks'
+  ${EndIf}
+
   ; Delete the app directory and its content from disk
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
