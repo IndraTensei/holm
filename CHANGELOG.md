@@ -6,6 +6,15 @@ versions follow [Semantic Versioning](https://semver.org). Downloads are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Claude Code stays quiet while Holm is closed.** Holm's hooks made Claude Code show `hook failed: connect
+  ECONNREFUSED 127.0.0.1:47821` after every event whenever Holm wasn't running. New connections use a curl hook
+  that does nothing when Holm is closed. Already connected? Choose **Switch** in Settings → Agents.
+  ([#48](https://github.com/IndraTensei/holm/issues/48))
+- **Uninstalling Holm removes its Claude Code hooks**, from Settings → About or from Windows Settings. Updates
+  keep them. ([#48](https://github.com/IndraTensei/holm/issues/48))
+
 ## [0.1.7] - 2026-11-18
 
 ### Added

@@ -43,7 +43,7 @@
   }
 
   async function install() {
-    hooks = await call<HookStatus>('hooks_install', { mode: 'http' }).catch(() => hooks);
+    hooks = await call<HookStatus>('hooks_install', { mode: 'curl' }).catch(() => hooks);
   }
 </script>
 

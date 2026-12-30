@@ -858,14 +858,15 @@ pub struct HookStatus {
     claude_found: bool,
     port: u16,
     mode: String,
+    quiet: bool,
 }
 
-#[tauri::command]
-pub fn hooks_status(config: State<'_, Config>) -> HookStatus {
-    let path = claude_settings_path();
-    let settings = read_claude_settings(&path).unwrap_or_else(|_| json!({}));
+/// Counts the events that carry a Holm hook, the handler type of the last such event, and
+/// whether every Holm hook is a quiet curl command (only when at least one is installed).
+fn hook_summary(settings: &Value) -> (usize, String, bool) {
     let mut events = 0;
     let mut mode = String::new();
+    let mut quiet = true;
     if let Some(hooks) = settings.get("hooks").and_then(Value::as_object) {
         for event in EVENTS {
             let ours: Vec<&Value> = hooks
@@ -885,8 +886,22 @@ pub fn hooks_status(config: State<'_, Config>) -> HookStatus {
                     .unwrap_or("")
                     .to_string();
             }
+            for h in &ours {
+                quiet &= h.get("type").and_then(Value::as_str) == Some("command")
+                    && h.get("command")
+                        .and_then(Value::as_str)
+                        .is_some_and(|c| c.contains("exit 0") && c.contains("--connect-timeout"));
+            }
         }
     }
+    (events, mode, quiet && events > 0)
+}
+
+#[tauri::command]
+pub fn hooks_status(config: State<'_, Config>) -> HookStatus {
+    let path = claude_settings_path();
+    let settings = read_claude_settings(&path).unwrap_or_else(|_| json!({}));
+    let (events, mode, quiet) = hook_summary(&settings);
     HookStatus {
         installed: events == EVENTS.len(),
         events,
@@ -894,11 +909,42 @@ pub fn hooks_status(config: State<'_, Config>) -> HookStatus {
         claude_found: path.parent().is_some_and(|p| p.exists()),
         port: config.u64("hookPort", DEFAULT_PORT as u64) as u16,
         mode,
+        quiet,
+    }
+}
+
+/// One hook handler for an event: a curl command (`mode` "curl") or an HTTP hook.
+fn hook_handler(mode: &str, timeout: u64, secret: &str, url: &str) -> Value {
+    if mode == "curl" {
+        // curl.exe, not curl: in Windows PowerShell 5.1, plain `curl` is an alias for
+        // Invoke-WebRequest. "@-" is quoted because a bare @ breaks the PowerShell parser.
+        // `; exit 0` makes a closed Holm a silent no-op instead of a "hook failed" line on
+        // every event. It works in both Git Bash and PowerShell, the two shells Claude Code
+        // uses on Windows. Git's curl keeps retrying a closed port for about 2 s, and Claude Code
+        // waits for that on every event, so --connect-timeout gives up early; a running Holm
+        // accepts within a millisecond or so. --noproxy keeps events off a configured proxy.
+        // Claude Code's own timeout is longer than curl's, which then ends first and quietly.
+        json!({
+            "type": "command",
+            "command": format!(
+                "curl.exe -s --noproxy 127.0.0.1 --connect-timeout 0.25 -m {timeout} -X POST -H \"Content-Type: application/json\" -H \"X-Island-Token: {secret}\" --data-binary \"@-\" \"{url}\"; exit 0"
+            ),
+            "timeout": timeout + 5,
+        })
+    } else {
+        json!({
+            "type": "http",
+            "url": url,
+            "timeout": timeout,
+            "headers": { "X-Island-Token": secret },
+        })
     }
 }
 
 /// Adds the island's hooks to Claude Code's user settings, keeping everything else as it was.
-/// `mode` is "http" (Claude Code's HTTP hooks) or "curl" (a command hook, for older versions).
+/// `mode` is "curl" (the default: a command hook that stays quiet while Holm is closed) or
+/// "http" (Claude Code's HTTP hooks, which report "hook failed" on every event while Holm
+/// isn't running).
 #[tauri::command]
 pub fn hooks_install(config: State<'_, Config>, mode: String) -> Result<HookStatus, String> {
     let path = claude_settings_path();
@@ -928,22 +974,7 @@ pub fn hooks_install(config: State<'_, Config>, mode: String) -> Result<HookStat
         } else {
             5
         };
-        let handler = if mode == "curl" {
-            json!({
-                "type": "command",
-                "command": format!(
-                    "curl -s -m {timeout} -X POST -H \"Content-Type: application/json\" -H \"X-Island-Token: {secret}\" --data-binary @- \"{url}\""
-                ),
-                "timeout": timeout,
-            })
-        } else {
-            json!({
-                "type": "http",
-                "url": url,
-                "timeout": timeout,
-                "headers": { "X-Island-Token": secret },
-            })
-        };
+        let handler = hook_handler(&mode, timeout, &secret, &url);
         let groups = hooks.entry(event).or_insert_with(|| json!([]));
         if !groups.is_array() {
             *groups = json!([]);
@@ -957,13 +988,28 @@ pub fn hooks_install(config: State<'_, Config>, mode: String) -> Result<HookStat
     Ok(hooks_status(config))
 }
 
-#[tauri::command]
-pub fn hooks_uninstall(config: State<'_, Config>) -> Result<HookStatus, String> {
+/// Takes Holm's hooks out of Claude Code's settings, leaving everything else as it was.
+/// The uninstaller runs this (through `--remove-claude-hooks`) so Claude Code doesn't keep
+/// calling a Holm that is gone.
+pub fn remove_hooks() -> Result<(), String> {
     let path = claude_settings_path();
     if !path.exists() {
-        return Ok(hooks_status(config));
+        return Ok(());
     }
     let mut settings = read_claude_settings(&path)?;
+    if strip_from_settings(&mut settings) {
+        util::write_json(&path, &settings).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Removes every Holm hook from a settings object, dropping the "hooks" key if nothing is left.
+/// Returns false, with nothing changed, when there was no Holm hook, so the file of someone who
+/// never connected Claude Code isn't rewritten.
+fn strip_from_settings(settings: &mut Value) -> bool {
+    if hook_summary(settings).0 == 0 {
+        return false;
+    }
     if let Some(root) = settings.as_object_mut() {
         if let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) {
             strip_ours(hooks);
@@ -972,7 +1018,12 @@ pub fn hooks_uninstall(config: State<'_, Config>) -> Result<HookStatus, String> 
             }
         }
     }
-    util::write_json(&path, &settings).map_err(|e| e.to_string())?;
+    true
+}
+
+#[tauri::command]
+pub fn hooks_uninstall(config: State<'_, Config>) -> Result<HookStatus, String> {
+    remove_hooks()?;
     Ok(hooks_status(config))
 }
 
@@ -1076,5 +1127,115 @@ mod tests {
             d["updatedInput"]["answers"]["Which framework?"],
             "Svelte, as the rest of the app"
         );
+    }
+
+    fn installed(mode: &str) -> Value {
+        let url = format!("http://127.0.0.1:47821/hook?{MARK}");
+        let mut hooks = serde_json::Map::new();
+        for event in EVENTS {
+            hooks.insert(
+                event.to_string(),
+                json!([{ "hooks": [hook_handler(mode, 5, "secret-token-123456", &url)] }]),
+            );
+        }
+        json!({ "hooks": hooks })
+    }
+
+    #[test]
+    fn curl_hook_is_quiet_and_powershell_safe() {
+        let url = format!("http://127.0.0.1:47821/hook?{MARK}");
+        let curl = hook_handler("curl", 5, "secret-token-123456", &url);
+        assert_eq!(curl["type"], "command");
+        let command = curl["command"].as_str().expect("command");
+        assert!(command.starts_with("curl.exe "));
+        assert!(command.contains("--data-binary \"@-\""));
+        assert!(command.contains(&format!("\"{url}\"")));
+        assert!(command.contains("X-Island-Token: secret-token-123456"));
+        assert!(command.ends_with("; exit 0"));
+        // Without this, every event waits about 2 s while Holm is closed.
+        assert!(command.contains("--connect-timeout 0.25"));
+        assert!(command.contains("--noproxy 127.0.0.1"));
+        // curl's own limit (-m 5) ends first; Claude Code reports a hook that it has to stop.
+        assert_eq!(curl["timeout"], 10);
+        assert!(is_ours(&curl));
+
+        let http = hook_handler("http", 5, "secret-token-123456", &url);
+        assert_eq!(http["type"], "http");
+        assert!(is_ours(&http));
+    }
+
+    #[test]
+    fn summary_reports_quiet_only_for_new_curl_hooks() {
+        assert_eq!(
+            hook_summary(&installed("curl")),
+            (EVENTS.len(), "command".to_string(), true)
+        );
+        assert_eq!(
+            hook_summary(&installed("http")),
+            (EVENTS.len(), "http".to_string(), false)
+        );
+        assert_eq!(hook_summary(&json!({})), (0, String::new(), false));
+    }
+
+    #[test]
+    fn old_curl_hook_is_not_quiet() {
+        let mut settings = installed("curl");
+        settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] =
+            json!("curl -s -m 5 -X POST --data-binary @- \"http://127.0.0.1:47821/hook?src=holm\"");
+        let (events, _, quiet) = hook_summary(&settings);
+        assert_eq!(events, EVENTS.len());
+        assert!(!quiet);
+    }
+
+    #[test]
+    fn strip_keeps_other_hooks_and_settings() {
+        let foreign = json!({
+            "matcher": "Bash",
+            "hooks": [{ "type": "command", "command": "my-linter" }]
+        });
+        let mut settings = installed("curl");
+        settings["model"] = json!("opus");
+        settings["hooks"]["PreToolUse"]
+            .as_array_mut()
+            .expect("array")
+            .push(foreign.clone());
+
+        assert!(strip_from_settings(&mut settings));
+
+        assert_eq!(settings["model"], "opus");
+        assert_eq!(settings["hooks"]["PreToolUse"], json!([foreign]));
+        for groups in settings["hooks"].as_object().expect("hooks").values() {
+            for group in groups.as_array().expect("groups") {
+                for handler in group["hooks"].as_array().expect("handlers") {
+                    assert!(!is_ours(handler));
+                }
+            }
+        }
+        assert_eq!(hook_summary(&settings).0, 0);
+    }
+
+    #[test]
+    fn strip_removes_empty_hooks_key() {
+        let mut settings = installed("http");
+        assert!(strip_from_settings(&mut settings));
+        assert!(!settings.as_object().expect("object").contains_key("hooks"));
+    }
+
+    #[test]
+    fn strip_leaves_settings_without_our_hooks_alone() {
+        let mut settings = json!({
+            "hooks": { "Stop": [], "PreToolUse": [{ "hooks": [{ "type": "command", "command": "my-linter" }] }] }
+        });
+        let before = settings.clone();
+        assert!(!strip_from_settings(&mut settings));
+        assert_eq!(settings, before);
+    }
+
+    #[test]
+    fn curl_hook_without_connect_timeout_is_not_quiet() {
+        let mut settings = installed("curl");
+        settings["hooks"]["Stop"][0]["hooks"][0]["command"] =
+            json!("curl.exe -s -m 5 --data-binary \"@-\" \"http://127.0.0.1:47821/hook?src=holm\"; exit 0");
+        assert!(!hook_summary(&settings).2);
     }
 }

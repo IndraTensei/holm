@@ -31,6 +31,12 @@ const settingsState: Record<string, unknown> = {
   compactTitle: params.get('title') ?? DEFAULTS.compactTitle,
 };
 
+const hookPath = 'C:\\Users\\ashish\\.claude\\settings.json';
+const hooksOff = { installed: false, events: 0, path: hookPath, claudeFound: true, port: 47821, mode: '', quiet: false };
+const hooksHttp = { installed: true, events: 12, path: hookPath, claudeFound: true, port: 47821, mode: 'http', quiet: false };
+const hooksCurlQuiet = { installed: true, events: 12, path: hookPath, claudeFound: true, port: 47821, mode: 'command', quiet: true };
+const hooksCurlOld = { installed: true, events: 12, path: hookPath, claudeFound: true, port: 47821, mode: 'command', quiet: false };
+
 const playing = params.get('music') !== 'off';
 const media: MediaState = {
   current: 'Spotify.exe',
@@ -275,7 +281,11 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
       case 'path_exists':
         return (args?.paths as string[]).map(() => true);
       case 'hooks_status':
-        return { installed: false, events: 0, path: 'C:\\Users\\ashish\\.claude\\settings.json', claudeFound: true, port: 47821, mode: '' };
+        return params.get('hooks') === 'http' ? hooksHttp : params.get('hooks') === 'curl' ? hooksCurlQuiet : params.get('hooks') === 'old' ? hooksCurlOld : hooksOff;
+      case 'hooks_install':
+        return args?.mode === 'http' ? { ...hooksHttp } : { ...hooksCurlQuiet };
+      case 'hooks_uninstall':
+        return { ...hooksOff };
       case 'monitors_list':
         return [{ index: 0, name: '\\\\.\\DISPLAY1', primary: true, width: 2560, height: 1440, scale: 1.25 }];
       case 'autostart_get':
