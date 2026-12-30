@@ -9,23 +9,25 @@
 
   const s = $derived(settings.v);
   let hooks = $state<HookStatus | null>(null);
-  let mode = $state<'http' | 'curl'>('http');
+  let mode = $state<'http' | 'curl'>('curl');
   let error = $state('');
   let busy = $state(false);
 
   async function refresh() {
     hooks = await call<HookStatus>('hooks_status').catch(() => null);
-    if (hooks?.mode === 'command') mode = 'curl';
+    if (hooks?.mode === 'http') mode = 'http';
+    else if (hooks?.mode === 'command') mode = 'curl';
   }
   $effect(() => {
     void refresh();
   });
 
-  async function install() {
+  async function install(m: 'http' | 'curl' = mode) {
     busy = true;
     error = '';
     try {
-      hooks = await call<HookStatus>('hooks_install', { mode });
+      hooks = await call<HookStatus>('hooks_install', { mode: m });
+      mode = m;
     } catch (e) {
       error = String(e);
     }
@@ -66,17 +68,23 @@
       {#if hooks?.installed}
         <button class="ghost" disabled={busy} onclick={uninstall}>Disconnect</button>
       {:else}
-        <button class="primary" disabled={busy} onclick={install}>Connect Claude Code</button>
+        <button class="primary" disabled={busy} onclick={() => install()}>Connect Claude Code</button>
       {/if}
     </div>
     <p class="c-note">
       Adds hooks to <code>{hooks?.path ?? '~/.claude/settings.json'}</code> and keeps a backup next to it. Your other hooks and settings are left as they are. Sessions that are already open pick up the change after a restart.
     </p>
+    {#if hooks?.installed && !hooks.quiet}
+      <div class="c-warn">
+        <p>While Holm is closed, Claude Code shows "hook failed" after every event. Switch to the quiet curl hook to stop that.</p>
+        <button class="ghost" disabled={busy} onclick={() => install('curl')}>Switch</button>
+      </div>
+    {/if}
     {#if error}<p class="c-error">{error}</p>{/if}
   </div>
 
-  <Field label="Hook type" hint="HTTP hooks need a recent Claude Code. Use curl for older versions.">
-    <Choice label="Hook type" value={mode} options={[{ value: 'http', label: 'HTTP' }, { value: 'curl', label: 'curl' }]} onchange={(v) => (mode = v)} />
+  <Field label="Hook type" hint='The curl hook stays quiet while Holm is closed. HTTP hooks make Claude Code show "hook failed" after every event whenever Holm isn&apos;t running.'>
+    <Choice label="Hook type" value={mode} options={[{ value: 'curl', label: 'curl' }, { value: 'http', label: 'HTTP' }]} onchange={(v) => (mode = v)} />
   </Field>
   <Field label="Open permission requests" hint="The island shows Allow and Deny the moment Claude Code asks.">
     <Toggle label="Open permission requests" checked={s.autoOpenApprovals} onchange={(v) => settings.set({ autoOpenApprovals: v })} />
@@ -140,6 +148,19 @@
     font-family: 'JetBrains Mono Variable', Consolas, monospace;
     font-size: 12px;
     color: var(--ink-2);
+  }
+  .c-warn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 10px 0 0;
+  }
+  .c-warn p {
+    flex: 1;
+    margin: 0;
+    font-size: var(--t-sm);
+    line-height: 1.55;
+    color: var(--warn);
   }
   .c-error {
     margin: 8px 0 0;

@@ -275,7 +275,7 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
       case 'path_exists':
         return (args?.paths as string[]).map(() => true);
       case 'hooks_status':
-        return { installed: false, events: 0, path: 'C:\\Users\\ashish\\.claude\\settings.json', claudeFound: true, port: 47821, mode: '' };
+        return { installed: false, events: 0, path: 'C:\\Users\\ashish\\.claude\\settings.json', claudeFound: true, port: 47821, mode: '', quiet: false };
       case 'monitors_list':
         return [{ index: 0, name: '\\\\.\\DISPLAY1', primary: true, width: 2560, height: 1440, scale: 1.25 }];
       case 'autostart_get':
