@@ -2,7 +2,7 @@
 
 The app was called Tensei Island until session 6; it is now **Holm** (repo `IndraTensei/holm`).
 
-Last updated: 2026-11-09 (session 7: releases v0.1.0 to v0.1.2, installer options page, lighter compact lyrics, Make way, public repo).
+Last updated: 2026-12-30 (session 10: quiet Claude Code hooks and hook removal on uninstall, issue #48).
 Read this first, then CLAUDE.md, then docs/ARCHITECTURE.md.
 
 ## Where things stand
@@ -40,9 +40,9 @@ Legend: ✅ written and checked as far as possible here · 🧪 needs a first ru
 | Music | Accent colour from album art | ✅ (browser) |
 | Music | Volume peek from Core Audio callback, system volume slider | ✅ peek verified; slider 🧪 |
 | Agents | Claude Code HTTP hook server, sessions, activity log, completion peek + chime | ✅ HTTP hooks accepted; session, live tool and log right; done peek 🧪 |
-| Agents | Allow / Deny permission requests from the island | ✅ 🧪 |
+| Agents | Allow / Deny permission requests from the island | ✅ |
 | Agents | Answer Claude's multiple-choice questions (AskUserQuestion) and start plans from the island | ✅ (browser, unit tests) 🧪 live |
-| Agents | One-click hook install/uninstall in `~/.claude/settings.json` (backup kept) | ✅ install worked (12 events); uninstall 🧪 |
+| Agents | One-click hook install/uninstall in `~/.claude/settings.json` (backup kept); quiet curl hook by default; the uninstaller removes the hooks | ✅ install worked (12 events); quiet hook, Switch and uninstaller cleanup checked on Windows |
 | Agents | Codex live activity | ⬜ (quota only; see next steps) |
 | Usage | Claude 5-hour / weekly ring, Codex windows | ✅ Claude ring shown; last good numbers kept on 429 and cached across restarts; Codex 🧪 |
 | System | CPU, memory, network, battery with sparklines; charging peek | ✅ 🧪 |
@@ -378,3 +378,18 @@ Legend: ✅ written and checked as far as possible here · 🧪 needs a first ru
 - 2026-11-18 (session 9): v0.1.7 released: answering Claude's questions on the island (options, several
   answers, your own answer, the terminal setting), starting plans, theme looks at no run-time cost, GPU load
   and memory on the System page, and the Agents page kept inside the island.
+- 2026-12-30 (session 10): issue #48, Claude Code printed `hook failed: connect ECONNREFUSED 127.0.0.1:47821`
+  after every event while Holm was closed, and uninstalling left the hooks behind. The default is now a curl
+  hook that always exits 0, with `--connect-timeout 0.25` (Git's curl retries a closed port for about 2 s, and
+  Claude Code waits for it) and `--noproxy`. Kept synchronous: background hooks could arrive out of order.
+  `hooks_status` reports `quiet`, and Settings → Agents offers **Switch** to anyone on HTTP or the old curl hook.
+  The uninstaller (not on updates) runs `holm.exe --remove-claude-hooks`. Checked on Windows 11: the command in
+  Git Bash and PowerShell 5.1 (Holm closed, hung, refusing the token, behind a proxy, and a 200 KB Unicode body
+  with a reply); Claude Code itself with Holm closed (HTTP hooks all fail, the curl hooks all succeed silently);
+  `svelte-check` and `cargo clippy --all-targets` 0/0; `cargo test --lib` 35 passed; Settings → Agents in Edge;
+  a debug installer builds; the built `holm.exe --remove-claude-hooks` on a copy of real settings. Rust was built
+  with the GNU toolchain there (no Visual C++ Build Tools), so CI is the first MSVC build. With a test copy under
+  another name: the silent uninstaller removes HTTP and curl hooks and `/UPDATE` keeps them (12 runs), and in the
+  running app **Switch**, then Allow and Deny from the island, work with Claude Code through the curl hook. Right
+  after a build, two silent uninstalls stopped before removing anything (`/UPDATE` too, so not the new step;
+  probably a virus scan holding the exe); not seen again.
