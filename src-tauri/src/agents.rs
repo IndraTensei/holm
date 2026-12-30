@@ -890,7 +890,7 @@ fn hook_summary(settings: &Value) -> (usize, String, bool) {
                 quiet &= h.get("type").and_then(Value::as_str) == Some("command")
                     && h.get("command")
                         .and_then(Value::as_str)
-                        .is_some_and(|c| c.contains("exit 0"));
+                        .is_some_and(|c| c.contains("exit 0") && c.contains("--connect-timeout"));
             }
         }
     }
@@ -920,13 +920,16 @@ fn hook_handler(mode: &str, timeout: u64, secret: &str, url: &str) -> Value {
         // Invoke-WebRequest. "@-" is quoted because a bare @ breaks the PowerShell parser.
         // `; exit 0` makes a closed Holm a silent no-op instead of a "hook failed" line on
         // every event. It works in both Git Bash and PowerShell, the two shells Claude Code
-        // uses on Windows.
+        // uses on Windows. Git's curl keeps retrying a closed port for about 2 s, and Claude Code
+        // waits for that on every event, so --connect-timeout gives up early; a running Holm
+        // accepts within a millisecond or so. --noproxy keeps events off a configured proxy.
+        // Claude Code's own timeout is longer than curl's, which then ends first and quietly.
         json!({
             "type": "command",
             "command": format!(
-                "curl.exe -s -m {timeout} -X POST -H \"Content-Type: application/json\" -H \"X-Island-Token: {secret}\" --data-binary \"@-\" \"{url}\"; exit 0"
+                "curl.exe -s --noproxy 127.0.0.1 --connect-timeout 0.25 -m {timeout} -X POST -H \"Content-Type: application/json\" -H \"X-Island-Token: {secret}\" --data-binary \"@-\" \"{url}\"; exit 0"
             ),
-            "timeout": timeout,
+            "timeout": timeout + 5,
         })
     } else {
         json!({
@@ -1142,6 +1145,11 @@ mod tests {
         assert!(command.contains(&format!("\"{url}\"")));
         assert!(command.contains("X-Island-Token: secret-token-123456"));
         assert!(command.ends_with("; exit 0"));
+        // Without this, every event waits about 2 s while Holm is closed.
+        assert!(command.contains("--connect-timeout 0.25"));
+        assert!(command.contains("--noproxy 127.0.0.1"));
+        // curl's own limit (-m 5) ends first; Claude Code reports a hook that it has to stop.
+        assert_eq!(curl["timeout"], 10);
         assert!(is_ours(&curl));
 
         let http = hook_handler("http", 5, "secret-token-123456", &url);
@@ -1204,5 +1212,13 @@ mod tests {
         let mut settings = installed("http");
         strip_from_settings(&mut settings);
         assert!(!settings.as_object().expect("object").contains_key("hooks"));
+    }
+
+    #[test]
+    fn curl_hook_without_connect_timeout_is_not_quiet() {
+        let mut settings = installed("curl");
+        settings["hooks"]["Stop"][0]["hooks"][0]["command"] =
+            json!("curl.exe -s -m 5 --data-binary \"@-\" \"http://127.0.0.1:47821/hook?src=holm\"; exit 0");
+        assert!(!hook_summary(&settings).2);
     }
 }
