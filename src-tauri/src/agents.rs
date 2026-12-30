@@ -997,13 +997,19 @@ pub fn remove_hooks() -> Result<(), String> {
         return Ok(());
     }
     let mut settings = read_claude_settings(&path)?;
-    strip_from_settings(&mut settings);
-    util::write_json(&path, &settings).map_err(|e| e.to_string())?;
+    if strip_from_settings(&mut settings) {
+        util::write_json(&path, &settings).map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
 /// Removes every Holm hook from a settings object, dropping the "hooks" key if nothing is left.
-fn strip_from_settings(settings: &mut Value) {
+/// Returns false, with nothing changed, when there was no Holm hook, so the file of someone who
+/// never connected Claude Code isn't rewritten.
+fn strip_from_settings(settings: &mut Value) -> bool {
+    if hook_summary(settings).0 == 0 {
+        return false;
+    }
     if let Some(root) = settings.as_object_mut() {
         if let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) {
             strip_ours(hooks);
@@ -1012,6 +1018,7 @@ fn strip_from_settings(settings: &mut Value) {
             }
         }
     }
+    true
 }
 
 #[tauri::command]
@@ -1193,7 +1200,7 @@ mod tests {
             .expect("array")
             .push(foreign.clone());
 
-        strip_from_settings(&mut settings);
+        assert!(strip_from_settings(&mut settings));
 
         assert_eq!(settings["model"], "opus");
         assert_eq!(settings["hooks"]["PreToolUse"], json!([foreign]));
@@ -1210,8 +1217,18 @@ mod tests {
     #[test]
     fn strip_removes_empty_hooks_key() {
         let mut settings = installed("http");
-        strip_from_settings(&mut settings);
+        assert!(strip_from_settings(&mut settings));
         assert!(!settings.as_object().expect("object").contains_key("hooks"));
+    }
+
+    #[test]
+    fn strip_leaves_settings_without_our_hooks_alone() {
+        let mut settings = json!({
+            "hooks": { "Stop": [], "PreToolUse": [{ "hooks": [{ "type": "command", "command": "my-linter" }] }] }
+        });
+        let before = settings.clone();
+        assert!(!strip_from_settings(&mut settings));
+        assert_eq!(settings, before);
     }
 
     #[test]
